@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Garage</title>
+
+<style>
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;background:#000;color:white;}
+.container{max-width:420px;margin:auto;padding:20px;}
+.topBar{display:flex;justify-content:space-between;align-items:center;}
+.topRight{display:flex;gap:14px;}
+.iconBtn{font-size:22px;cursor:pointer;}
+.card{background:#1c1c1e;padding:14px;border-radius:16px;margin-top:12px;position:relative;}
+.projectCard{display:flex;align-items:center;gap:12px;}
+.thumbSmall{width:60px;height:60px;border-radius:14px;background:#2c2c2e;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer;font-size:22px;color:#888;}
+.thumbSmall img{width:100%;height:100%;object-fit:cover;}
+.progress{height:6px;background:#333;border-radius:6px;margin-top:6px;overflow:hidden;}
+.bar{height:100%;background:#0a84ff;}
+.bar.green{background:#30d158;}
+button{width:100%;padding:14px;margin-top:12px;border:none;border-radius:14px;background:#0a84ff;color:white;font-weight:600;}
+input,select{width:100%;padding:12px;margin-top:10px;border-radius:12px;border:none;background:#2c2c2e;color:white;}
+.hidden{display:none;}
+.popupOverlay{position:fixed;inset:0;background:rgba(0,0,0,0.6);display:none;justify-content:center;align-items:center;z-index:999;}
+.popupBox{background:#1c1c1e;padding:20px;border-radius:18px;width:90%;max-width:360px;text-align:center;max-height:90vh;overflow:auto;}
+.legendItem{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:14px;}
+.legendColor{width:12px;height:12px;border-radius:50%;margin-right:8px;}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<div id="home">
+<div class="topBar">
+<h2>Garage</h2>
+<div class="topRight">
+<div id="analysisBtn" class="iconBtn">📊</div>
+<div id="calcBtn" class="iconBtn">⚙️</div>
+</div>
+</div>
+
+<div id="projects"></div>
+<button id="newProjectBtn">＋ Neues Projekt</button>
+</div>
+
+<div id="create" class="hidden">
+<h2>Neues Projekt</h2>
+<input id="projectName" placeholder="Projekt Name">
+<button id="createBtn">Erstellen</button>
+<button onclick="backHome()">Zurück</button>
+</div>
+
+<div id="projectView" class="hidden">
+<h2 id="projectTitle"></h2>
+<div id="parts"></div>
+<button onclick="showAddPart()">＋ Teil hinzufügen</button>
+<button onclick="backHome()">Zurück</button>
+</div>
+
+<div id="addPart" class="hidden">
+<h2>Teil hinzufügen</h2>
+<input id="partCategory" placeholder="Kategorie">
+<input id="partName" placeholder="Name">
+<input id="partPrice" type="number" placeholder="Preis €">
+<button onclick="addPart()">Speichern</button>
+<button onclick="backToProject()">Zurück</button>
+</div>
+
+<input type="file" id="imageInput" accept="image/*" class="hidden">
+
+</div>
+
+<!-- Kategorie Popup -->
+<div id="areaPopup" class="popupOverlay">
+<div class="popupBox">
+<h3>Welcher Bereich?</h3>
+<button onclick="setArea('Motor')">Motor</button>
+<button onclick="setArea('Antrieb')">Antrieb</button>
+<button onclick="setArea('Bremse')">Bremse</button>
+<button onclick="setArea('Optik')">Optik</button>
+<button onclick="setArea('Elektrik')">Elektrik</button>
+<button onclick="setArea('Sonstiges')">Sonstiges</button>
+</div>
+</div>
+
+<!-- Analyse -->
+<div id="analysisPopup" class="popupOverlay">
+<div class="popupBox">
+<h3>Budget Analyse</h3>
+<select id="analysisProjectSelect"></select>
+
+<div id="moneySummary" style="margin:15px 0;text-align:left;"></div>
+<div class="progress" style="margin-bottom:15px;">
+<div id="moneyBar" class="bar"></div>
+</div>
+
+<canvas id="chartCanvas" width="250" height="250"></canvas>
+<div id="chartLegend" style="margin-top:15px;text-align:left;"></div>
+
+<button onclick="closeAnalysis()">Schließen</button>
+</div>
+</div>
+
+<!-- Rechner -->
+<div id="calcPopup" class="popupOverlay">
+<div class="popupBox">
+<h3>Rechner</h3>
+<select id="calcMode">
+<option value="jet">Düse</option>
+<option value="speed">Geschwindigkeit</option>
+<option value="rpm">Drehzahl</option>
+</select>
+<div id="calcContent"></div>
+<button onclick="closeCalc()">Schließen</button>
+</div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded",function(){
+
+let projects=JSON.parse(localStorage.getItem("garage"))||[];
+let current=null;
+let lastAddedIndex=null;
+let imageIndex=null;
+
+function save(){localStorage.setItem("garage",JSON.stringify(projects));}
+
+function renderHome(){
+let list=document.getElementById("projects");
+list.innerHTML="";
+projects.forEach((p,i)=>{
+let total=p.parts.length;
+let done=p.parts.filter(x=>x.done).length;
+let percent=total?Math.round(done/total*100):0;
+
+list.innerHTML+=`
+<div class="card projectCard">
+<div class="thumbSmall" onclick="selectImage(${i})">
+${p.image?`<img src="${p.image}">`:"＋"}
+</div>
+
+<div style="flex:1;cursor:pointer;" onclick="openProject(${i})">
+<strong>${p.name}</strong><br>
+${percent}%
+<div class="progress">
+<div class="bar ${percent===100?'green':''}" style="width:${percent}%"></div>
+</div>
+</div>
+
+<div onclick="deleteProject(${i},this)" style="color:#ff453a;font-weight:bold;cursor:pointer;">✕</div>
+</div>`;
+});
+}
+
+window.selectImage=function(i){
+imageIndex=i;
+document.getElementById("imageInput").click();
+};
+
+document.getElementById("imageInput").addEventListener("change",function(e){
+let file=e.target.files[0];
+if(!file)return;
+let reader=new FileReader();
+reader.onload=function(){
+projects[imageIndex].image=reader.result;
+save();
+renderHome();
+};
+reader.readAsDataURL(file);
+});
+
+window.deleteProject=function(i,btn){
+if(!btn.dataset.step){btn.dataset.step=1;btn.innerText="Sicher?";return;}
+if(btn.dataset.step==1){btn.dataset.step=2;btn.innerText="Wirklich?";return;}
+projects.splice(i,1);
+save();
+renderHome();
+};
+
+window.openProject=function(i){
+current=i;
+document.getElementById("home").classList.add("hidden");
+document.getElementById("projectView").classList.remove("hidden");
+document.getElementById("projectTitle").innerText=projects[i].name;
+renderProject();
+};
+
+function renderProject(){
+let list=document.getElementById("parts");
+list.innerHTML="";
+projects[current].parts.forEach((part,i)=>{
+list.innerHTML+=`
+<div class="card">
+<input type="checkbox" ${part.done?"checked":""}
+onchange="togglePart(${i},this)">
+<strong>${part.category}</strong><br>
+${part.name} - €${part.price}
+</div>`;
+});
+}
+
+window.togglePart=function(i,el){
+projects[current].parts[i].done=el.checked;
+save();
+renderHome();
+};
+
+window.backHome=function(){
+document.getElementById("create").classList.add("hidden");
+document.getElementById("projectView").classList.add("hidden");
+document.getElementById("addPart").classList.add("hidden");
+document.getElementById("home").classList.remove("hidden");
+renderHome();
+};
+
+document.getElementById("newProjectBtn").onclick=function(){
+document.getElementById("home").classList.add("hidden");
+document.getElementById("create").classList.remove("hidden");
+};
+
+document.getElementById("createBtn").onclick=function(){
+let name=document.getElementById("projectName").value;
+if(!name)return;
+projects.push({name,parts:[],image:null});
+save();
+document.getElementById("projectName").value="";
+backHome();
+};
+
+window.showAddPart=function(){
+document.getElementById("projectView").classList.add("hidden");
+document.getElementById("addPart").classList.remove("hidden");
+};
+
+window.backToProject=function(){
+document.getElementById("addPart").classList.add("hidden");
+document.getElementById("projectView").classList.remove("hidden");
+renderProject();
+};
+
+window.addPart=function(){
+let cat=document.getElementById("partCategory").value;
+let name=document.getElementById("partName").value;
+let price=document.getElementById("partPrice").value;
+if(!cat||!name||!price)return;
+
+projects[current].parts.push({category:cat,name:name,price:price,done:false,area:null});
+lastAddedIndex=projects[current].parts.length-1;
+save();
+
+document.getElementById("partCategory").value="";
+document.getElementById("partName").value="";
+document.getElementById("partPrice").value="";
+document.getElementById("areaPopup").style.display="flex";
+};
+
+window.setArea=function(area){
+projects[current].parts[lastAddedIndex].area=area;
+save();
+document.getElementById("areaPopup").style.display="none";
+backToProject();
+};
+
+/* ===== ANALYSE MIT KATEGORIEN ===== */
+
+document.getElementById("analysisBtn").onclick=function(){
+if(projects.length===0)return;
+let select=document.getElementById("analysisProjectSelect");
+select.innerHTML="";
+projects.forEach((p,i)=>{
+select.innerHTML+=`<option value="${i}">${p.name}</option>`;
+});
+select.value=0;
+drawChart(0);
+select.onchange=function(){drawChart(Number(this.value));};
+document.getElementById("analysisPopup").style.display="flex";
+};
+
+window.closeAnalysis=function(){
+document.getElementById("analysisPopup").style.display="none";
+};
+
+function drawChart(index){
+let canvas=document.getElementById("chartCanvas");
+let ctx=canvas.getContext("2d");
+ctx.clearRect(0,0,canvas.width,canvas.height);
+
+let totals={Motor:0,Antrieb:0,Bremse:0,Optik:0,Elektrik:0,Sonstiges:0};
+
+projects[index].parts.forEach(part=>{
+if(part.area) totals[part.area]+=Number(part.price||0);
+});
+
+let totalMoney=Object.values(totals).reduce((a,b)=>a+b,0);
+if(totalMoney===0)return;
+
+let colors={
+Motor:"#0a84ff",
+Antrieb:"#30d158",
+Bremse:"#ff9f0a",
+Optik:"#ff375f",
+Elektrik:"#64d2ff",
+Sonstiges:"#bf5af2"
+};
+
+let start=0;
+let legend=document.getElementById("chartLegend");
+legend.innerHTML="";
+
+Object.keys(totals).forEach(area=>{
+let val=totals[area];
+if(val===0)return;
+let slice=(val/totalMoney)*2*Math.PI;
+ctx.beginPath();
+ctx.moveTo(125,125);
+ctx.arc(125,125,100,start,start+slice);
+ctx.closePath();
+ctx.fillStyle=colors[area];
+ctx.fill();
+start+=slice;
+
+legend.innerHTML+=`
+<div class="legendItem">
+<div style="display:flex;align-items:center;">
+<div class="legendColor" style="background:${colors[area]}"></div>
+${area}
+</div>
+<div>${val}€</div>
+</div>`;
+});
+}
+
+/* ===== RECHNER ===== */
+
+document.getElementById("calcBtn").onclick=function(){
+document.getElementById("calcPopup").style.display="flex";
+renderCalc("jet");
+};
+
+window.closeCalc=function(){
+document.getElementById("calcPopup").style.display="none";
+};
+
+document.getElementById("calcMode").onchange=function(){
+renderCalc(this.value);
+};
+
+function renderCalc(type){
+let c=document.getElementById("calcContent");
+
+if(type==="jet"){
+c.innerHTML=
+'<input id="cc" placeholder="Zylinder cc">'+
+'<input id="carb" placeholder="Vergaser mm">'+
+'<select id="filter"><option value="0">Luffi Original</option><option value="4">Luffi Offen</option></select>'+
+'<select id="exhaust"><option value="0">Auspuff Original</option><option value="6">Racing</option><option value="10">High-End</option></select>'+
+'<button onclick="calcJet()">Berechnen</button>'+
+'<div id="jetResult"></div>';
+}
+
+if(type==="speed"){
+c.innerHTML=
+'<input id="rpm" placeholder="Drehzahl">'+
+'<input id="ratio" placeholder="Übersetzung">'+
+'<input id="wheel" placeholder="Reifenumfang mm">'+
+'<button onclick="calcSpeed()">Berechnen</button>'+
+'<div id="speedResult"></div>';
+}
+
+if(type==="rpm"){
+c.innerHTML=
+'<input id="kmh" placeholder="km/h">'+
+'<input id="ratio2" placeholder="Übersetzung">'+
+'<input id="wheel2" placeholder="Reifenumfang mm">'+
+'<button onclick="calcRPM()">Berechnen</button>'+
+'<div id="rpmResult"></div>';
+}
+}
+
+window.calcJet=function(){
+let cc=Number(document.getElementById("cc").value);
+let carb=Number(document.getElementById("carb").value);
+let filter=Number(document.getElementById("filter").value);
+let exhaust=Number(document.getElementById("exhaust").value);
+if(!cc||!carb)return;
+let result=Math.round(carb*4 + (cc/50)*3 + filter + exhaust);
+document.getElementById("jetResult").innerText="Düse: "+result;
+};
+
+window.calcSpeed=function(){
+let rpm=Number(document.getElementById("rpm").value);
+let ratio=Number(document.getElementById("ratio").value);
+let wheel=Number(document.getElementById("wheel").value);
+if(!rpm||!ratio||!wheel)return;
+let kmh=Math.round((rpm*wheel*60)/(ratio*1000000));
+document.getElementById("speedResult").innerText=kmh+" km/h";
+};
+
+window.calcRPM=function(){
+let kmh=Number(document.getElementById("kmh").value);
+let ratio=Number(document.getElementById("ratio2").value);
+let wheel=Number(document.getElementById("wheel2").value);
+if(!kmh||!ratio||!wheel)return;
+let rpm=Math.round((kmh*ratio*1000000)/(wheel*60));
+document.getElementById("rpmResult").innerText=rpm+" rpm";
+};
+
+renderHome();
+});
+</script>
+</body>
+</html>
